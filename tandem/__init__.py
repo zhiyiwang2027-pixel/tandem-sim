@@ -1,6 +1,9 @@
 from .diagnostics import estimate_iso1_voq_arrival_rates, paired_replications, validate_run_result
 from .policies import (
+    JointGammaSRPV3,
+    ProductFormSRPV3,
     build_experiment_v3,
+    build_fixed_upstream_stage2_srp_policy_v3,
     build_iso1_iso2_lambda_policy_v3,
     build_policies_v3,
     build_srp_iso_policy_v3,
@@ -25,7 +28,10 @@ from .simulator import TandemAoISimulatorV3
 
 __all__ = [
     "TandemAoISimulatorV3",
+    "JointGammaSRPV3",
+    "ProductFormSRPV3",
     "build_experiment_v3",
+    "build_fixed_upstream_stage2_srp_policy_v3",
     "build_iso1_iso2_lambda_policy_v3",
     "build_policies_v3",
     "build_srp_iso_policy_v3",

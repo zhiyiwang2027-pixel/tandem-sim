@@ -14,6 +14,10 @@ class TandemAoISimulatorV3:
     """Tandem simulator with coherent initialization and auditable counters."""
 
     _EVENT_NAMES = ("attempts", "successes", "arrivals", "starts", "completions")
+    # Domain-separation tag for the joint-SRP policy stream (ASCII "JSRP").
+    # This stream is derived independently so SeedSequence.spawn(4), and hence
+    # every legacy physical/policy stream, remains bit-for-bit unchanged.
+    _JOINT_SRP_STREAM_TAG = 0x4A535250
 
     def __init__(self, N, L, p, mu, w, seed=0, h_init=None):
         self.N = int(N)
@@ -41,6 +45,9 @@ class TandemAoISimulatorV3:
         self.rng_policy_es = np.random.default_rng(ss_es)
         # Backward-compatible policy RNG. Patched policies below use stage-specific RNGs.
         self.rng = self.rng_policy_es
+        self.rng_policy_joint_srp = np.random.default_rng(
+            np.random.SeedSequence([self.seed, self._JOINT_SRP_STREAM_TAG])
+        )
 
         self._gate_u = None
         self._service_u = None
@@ -71,6 +78,15 @@ class TandemAoISimulatorV3:
             "s2_start": 0, "s2_busy_continuation": 0,
             "s2_idle_empty": 0, "s2_idle_nonempty": 0,
         }
+        self._used_intended_action_interface = False
+        self.intended_joint_pair_counts = np.zeros((N + 1, N + 1), dtype=np.int64)
+        self.post_intended_joint_pair_counts = np.zeros((N + 1, N + 1), dtype=np.int64)
+        self.bs_intended_source_busy_suppression_count = 0
+        self.es_intended_source_busy_suppression_count = 0
+        self.post_bs_intended_source_busy_suppression_count = 0
+        self.post_es_intended_source_busy_suppression_count = 0
+        self.empty_voq_es_waste_count_by_source = np.zeros(N, dtype=np.int64)
+        self.post_empty_voq_es_waste_count_by_source = np.zeros(N, dtype=np.int64)
         self._collect = False
         self._mc = 0
         self._wh = self._wA = 0.0
@@ -137,15 +153,45 @@ class TandemAoISimulatorV3:
         h, Aq, V = self.h, self.Aq, self.V
         B, rBS, J, ZS = self.B, self.rBS, self.J, self.ZS
 
-        uBS, uES = policy.decide(self)
-        uBS = self._validate_action(uBS, N, "Stage-1")
-        uES = self._validate_action(uES, N, "Stage-2")
+        sample_intended_actions = getattr(policy, "sample_intended_actions", None)
+        uses_intended_action_interface = callable(sample_intended_actions)
+        if uses_intended_action_interface:
+            # One intended joint action is sampled before either resource's
+            # feasibility is applied, including when one or both are busy.
+            intended_bs, intended_es = sample_intended_actions(self)
+            intended_bs = self._validate_action(intended_bs, N, "Stage-1 intended")
+            intended_es = self._validate_action(intended_es, N, "Stage-2 intended")
+            self._used_intended_action_interface = True
+            pair_index = (intended_bs + 1, intended_es + 1)
+            self.intended_joint_pair_counts[pair_index] += 1
+            if self._collect:
+                self.post_intended_joint_pair_counts[pair_index] += 1
+            uBS, uES = intended_bs, intended_es
+        else:
+            # Preserve the complete legacy policy path and its RNG consumption.
+            uBS, uES = policy.decide(self)
+            uBS = self._validate_action(uBS, N, "Stage-1")
+            uES = self._validate_action(uES, N, "Stage-2")
+
         if B != -1:
+            if uses_intended_action_interface and uBS != -1:
+                self.bs_intended_source_busy_suppression_count += 1
+                if self._collect:
+                    self.post_bs_intended_source_busy_suppression_count += 1
             uBS = -1
         if J != -1:
+            if uses_intended_action_interface and uES != -1:
+                self.es_intended_source_busy_suppression_count += 1
+                if self._collect:
+                    self.post_es_intended_source_busy_suppression_count += 1
             uES = -1
         if uES != -1 and not V[uES]:
-            raise AssertionError("Stage-2 selected an empty VOQ.")
+            # An intended empty-VOQ selection wastes this slot. It is not a
+            # Stage-2 service start and must not draw physical service randomness.
+            self.empty_voq_es_waste_count_by_source[uES] += 1
+            if self._collect:
+                self.post_empty_voq_es_waste_count_by_source[uES] += 1
+            uES = -1
 
         if self._collect:
             if B == -1:

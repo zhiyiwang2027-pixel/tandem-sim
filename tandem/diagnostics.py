@@ -42,9 +42,38 @@ def build_run_results(sim, K: int, warmup: int) -> Dict[str, object]:
         total_arrivals=sim.total["arrivals"].copy(),
         total_starts=sim.total["starts"].copy(),
         total_completions=sim.total["completions"].copy(),
+        empty_voq_es_waste_count_by_source=(
+            sim.post_empty_voq_es_waste_count_by_source.copy()
+        ),
+        total_empty_voq_es_waste_count=int(
+            sim.post_empty_voq_es_waste_count_by_source.sum()
+        ),
         min_gap=sim.min_gap,
         max_bridge_violation=sim.max_bridge_violation,
     )
+    if sim._used_intended_action_interface:
+        pair_counts = sim.post_intended_joint_pair_counts.copy()
+        intended_count = int(pair_counts.sum())
+        if intended_count:
+            joint_frequencies = pair_counts / intended_count
+        else:
+            joint_frequencies = np.zeros_like(pair_counts, dtype=float)
+        out.update(
+            intended_joint_pair_counts=pair_counts,
+            empirical_joint_frequencies=joint_frequencies,
+            empirical_bs_marginal=joint_frequencies.sum(axis=1),
+            empirical_es_marginal=joint_frequencies.sum(axis=0),
+            intended_bs_dummy_count=int(pair_counts[0, :].sum()),
+            intended_es_dummy_count=int(pair_counts[:, 0].sum()),
+            bs_intended_source_busy_suppression_count=int(
+                sim.post_bs_intended_source_busy_suppression_count
+            ),
+            es_intended_source_busy_suppression_count=int(
+                sim.post_es_intended_source_busy_suppression_count
+            ),
+            realized_bs_gate_attempt_counts=sim.post["attempts"].copy(),
+            realized_es_service_start_counts=sim.post["starts"].copy(),
+        )
     if sim._series is not None:
         out["series"] = {key: np.asarray(value) for key, value in sim._series.items()}
     return out

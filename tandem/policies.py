@@ -123,8 +123,124 @@ class AlphaSRPBSV3:
         return -1 if choice == sim.N else choice
 
 
+class JointGammaSRPV3:
+    """State-blind tandem SRP with a full joint intended-action law.
+
+    Matrix index zero is the dummy action; indices 1,...,N correspond to
+    simulator sources 0,...,N-1. One joint pair is sampled at the beginning of
+    every physical slot, before the simulator applies resource feasibility.
+    """
+
+    _MASS_TOL = 1e-10
+
+    def __init__(self, gamma):
+        try:
+            gamma_array = np.asarray(gamma, dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("gamma must be a finite square numeric matrix.") from exc
+        if (
+            gamma_array.ndim != 2
+            or gamma_array.shape[0] != gamma_array.shape[1]
+            or gamma_array.shape[0] < 2
+        ):
+            raise ValueError("gamma must have square shape (N+1, N+1) for N>=1.")
+        if np.any(~np.isfinite(gamma_array)):
+            raise ValueError("gamma entries must be finite.")
+        if np.any(gamma_array < 0.0):
+            raise ValueError("gamma entries must be nonnegative.")
+
+        total_mass = float(gamma_array.sum())
+        if abs(total_mass - 1.0) > self._MASS_TOL:
+            raise ValueError("gamma total mass must equal one within numerical tolerance.")
+
+        self.N = gamma_array.shape[0] - 1
+        self.name = "Joint-gamma SRP"
+        # MASS_TOL validates floating-point arithmetic only; the supplied law
+        # is stored and sampled entry-by-entry without normalization or repair.
+        self._gamma = gamma_array.copy()
+        self._alpha_gamma = self._gamma.sum(axis=1)
+        self._beta_gamma = self._gamma.sum(axis=0)
+        self._sampling_prob = self._gamma.ravel().copy()
+
+    @property
+    def gamma(self):
+        return self._gamma.copy()
+
+    @property
+    def alpha_gamma(self):
+        return self._alpha_gamma.copy()
+
+    @property
+    def beta_gamma(self):
+        return self._beta_gamma.copy()
+
+    def sample_intended_actions(self, sim):
+        if sim.N != self.N:
+            raise ValueError(
+                f"gamma describes N={self.N} sources, but the simulator has N={sim.N}."
+            )
+        flat_index = int(
+            sim.rng_policy_joint_srp.choice(
+                self._sampling_prob.size,
+                p=self._sampling_prob,
+            )
+        )
+        bs_index, es_index = divmod(flat_index, self.N + 1)
+        return bs_index - 1, es_index - 1
+
+
+def _validated_real_source_probabilities(values, name):
+    try:
+        probabilities = np.asarray(values, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a finite nonnegative vector.") from exc
+    if probabilities.ndim != 1 or probabilities.size < 1:
+        raise ValueError(f"{name} must be a nonempty one-dimensional vector.")
+    if np.any(~np.isfinite(probabilities)) or np.any(probabilities < 0.0):
+        raise ValueError(f"{name} must be finite and nonnegative.")
+    total = float(probabilities.sum())
+    if total > 1.0:
+        raise ValueError(f"{name} probabilities cannot sum above one.")
+    return probabilities.copy(), total
+
+
+class ProductFormSRPV3(JointGammaSRPV3):
+    """Restricted product-form SRP, gamma = alpha_aug outer beta_aug.
+
+    ``alpha`` and ``beta`` contain probabilities for the N real sources. Their
+    unused mass is assigned explicitly to the corresponding dummy action. This
+    class is a restricted baseline and is not an optimal tandem-SRP policy.
+    """
+
+    def __init__(self, alpha, beta):
+        alpha_real, alpha_sum = _validated_real_source_probabilities(alpha, "alpha")
+        beta_real, beta_sum = _validated_real_source_probabilities(beta, "beta")
+        if alpha_real.shape != beta_real.shape:
+            raise ValueError("alpha and beta must describe the same number of sources.")
+
+        alpha_augmented = np.concatenate(([1.0 - alpha_sum], alpha_real))
+        beta_augmented = np.concatenate(([1.0 - beta_sum], beta_real))
+        self._alpha = alpha_real.copy()
+        self._beta = beta_real.copy()
+        super().__init__(np.outer(alpha_augmented, beta_augmented))
+        self.name = "Restricted product-form SRP"
+
+    @property
+    def alpha(self):
+        return self._alpha.copy()
+
+    @property
+    def beta(self):
+        return self._beta.copy()
+
+
+def build_fixed_upstream_stage2_srp_policy_v3(alpha, beta):
+    """Build the selective-idling product-form SRP for later fixed-alpha use."""
+    return ProductFormSRPV3(alpha, beta)
+
+
 class WorkConservingBetaSRPESV3:
-    """Work-conserving tandem SRP Stage-2 rule using beta as priority weights."""
+    """Legacy/debug rule that renormalizes beta over currently occupied VOQs."""
     def __init__(self, beta):
         beta = np.asarray(beta, float)
         if beta.ndim != 1 or np.any(~np.isfinite(beta)) or np.any(beta < -1e-10):
