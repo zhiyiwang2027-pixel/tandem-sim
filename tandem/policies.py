@@ -123,6 +123,45 @@ class AlphaSRPBSV3:
         return -1 if choice == sim.N else choice
 
 
+def joint_gamma_mass_tolerance(entry_count: int) -> float:
+    """Machine-scale absolute tolerance for validating a joint gamma law."""
+
+    entry_count = int(entry_count)
+    if entry_count < 1:
+        raise ValueError("entry_count must be positive.")
+    return 64.0 * np.finfo(float).eps * max(1, entry_count)
+
+
+def validate_joint_gamma_law(gamma, *, expected_N=None) -> np.ndarray:
+    """Validate and copy a joint law without normalization or probability repair."""
+
+    try:
+        gamma_array = np.asarray(gamma, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("gamma must be a finite square numeric matrix.") from exc
+    if (
+        gamma_array.ndim != 2
+        or gamma_array.shape[0] != gamma_array.shape[1]
+        or gamma_array.shape[0] < 2
+    ):
+        raise ValueError("gamma must have square shape (N+1, N+1) for N>=1.")
+    if expected_N is not None and gamma_array.shape != (int(expected_N) + 1,) * 2:
+        raise ValueError(f"gamma must have shape ({int(expected_N) + 1}, {int(expected_N) + 1}).")
+    if np.any(~np.isfinite(gamma_array)):
+        raise ValueError("gamma entries must be finite.")
+    if np.any(gamma_array < 0.0):
+        raise ValueError("gamma entries must be nonnegative.")
+
+    total_mass = float(gamma_array.sum())
+    mass_tolerance = joint_gamma_mass_tolerance(gamma_array.size)
+    if abs(total_mass - 1.0) > mass_tolerance:
+        raise ValueError(
+            "gamma total mass must equal one within machine-scale numerical "
+            f"tolerance {mass_tolerance:.17g}."
+        )
+    return gamma_array.copy()
+
+
 class JointGammaSRPV3:
     """State-blind tandem SRP with a full joint intended-action law.
 
@@ -131,32 +170,13 @@ class JointGammaSRPV3:
     every physical slot, before the simulator applies resource feasibility.
     """
 
-    _MASS_TOL = 1e-10
-
     def __init__(self, gamma):
-        try:
-            gamma_array = np.asarray(gamma, dtype=float)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("gamma must be a finite square numeric matrix.") from exc
-        if (
-            gamma_array.ndim != 2
-            or gamma_array.shape[0] != gamma_array.shape[1]
-            or gamma_array.shape[0] < 2
-        ):
-            raise ValueError("gamma must have square shape (N+1, N+1) for N>=1.")
-        if np.any(~np.isfinite(gamma_array)):
-            raise ValueError("gamma entries must be finite.")
-        if np.any(gamma_array < 0.0):
-            raise ValueError("gamma entries must be nonnegative.")
-
-        total_mass = float(gamma_array.sum())
-        if abs(total_mass - 1.0) > self._MASS_TOL:
-            raise ValueError("gamma total mass must equal one within numerical tolerance.")
+        gamma_array = validate_joint_gamma_law(gamma)
 
         self.N = gamma_array.shape[0] - 1
         self.name = "Joint-gamma SRP"
-        # MASS_TOL validates floating-point arithmetic only; the supplied law
-        # is stored and sampled entry-by-entry without normalization or repair.
+        # Validation permits machine-scale summation noise only. The supplied
+        # law is stored and sampled entry-by-entry without normalization or repair.
         self._gamma = gamma_array.copy()
         self._alpha_gamma = self._gamma.sum(axis=1)
         self._beta_gamma = self._gamma.sum(axis=0)

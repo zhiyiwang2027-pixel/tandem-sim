@@ -12,6 +12,7 @@ from tandem.policies import (
     build_fixed_upstream_stage2_srp_policy_v3,
     build_policies_v3,
     build_srp_tandem_lb_policy_v3,
+    joint_gamma_mass_tolerance,
 )
 from tandem.simulator import TandemAoISimulatorV3
 
@@ -76,9 +77,9 @@ def test_joint_gamma_rejects_materially_invalid_total_mass(total):
         JointGammaSRPV3(gamma)
 
 
-def test_joint_gamma_accepts_tolerance_level_mass_error_without_repair():
+def test_joint_gamma_accepts_machine_scale_mass_error_without_repair():
     gamma = np.array([[0.4, 0.1], [0.2, 0.3]])
-    gamma *= 1.0 + 0.5 * JointGammaSRPV3._MASS_TOL
+    gamma[0, 0] += 0.5 * joint_gamma_mass_tolerance(gamma.size)
 
     policy = JointGammaSRPV3(gamma)
 
@@ -86,6 +87,15 @@ def test_joint_gamma_accepts_tolerance_level_mass_error_without_repair():
     np.testing.assert_array_equal(policy.alpha_gamma, gamma.sum(axis=1))
     np.testing.assert_array_equal(policy.beta_gamma, gamma.sum(axis=0))
     np.testing.assert_array_equal(policy._sampling_prob, gamma.ravel())
+
+
+@pytest.mark.parametrize("mass_error", [5e-11, -5e-11])
+def test_joint_gamma_rejects_nonstochastic_machine_visible_mass_error(mass_error):
+    gamma = np.array([[0.4, 0.1], [0.2, 0.3]])
+    gamma[0, 0] += mass_error
+
+    with pytest.raises(ValueError, match="total mass"):
+        JointGammaSRPV3(gamma)
 
 
 def test_joint_gamma_preserves_exact_supplied_law_entry_by_entry():
