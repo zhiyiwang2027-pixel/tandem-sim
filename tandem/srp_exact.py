@@ -86,6 +86,30 @@ class ExactJointSRPEvaluation:
     status: str
 
 
+def _validated_real_source_probabilities(
+    probabilities,
+    N: int,
+    name: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Validate real-source probabilities and construct exact dummy mass."""
+
+    try:
+        real = np.asarray(probabilities, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a finite nonnegative vector") from exc
+    if real.shape != (N,):
+        raise ValueError(f"{name} must have shape ({N},)")
+    if np.any(~np.isfinite(real)):
+        raise ValueError(f"{name} entries must be finite")
+    if np.any(real < 0.0):
+        raise ValueError(f"{name} entries must be nonnegative")
+    total = float(real.sum())
+    if total > 1.0:
+        raise ValueError(f"{name} probabilities cannot sum above one")
+    augmented = np.concatenate(([1.0 - total], real))
+    return real.copy(), augmented
+
+
 def _readonly_array_copy(array) -> np.ndarray:
     """Return a defensive NumPy copy that callers cannot mutate."""
 
@@ -412,7 +436,6 @@ def evaluate_joint_gamma_srp_exact(
         graph,
         cache.state_space.canonical_index,
     )
-
     class_diagnostics = tuple(
         _evaluate_recurrent_class(
             N=N,
@@ -494,11 +517,46 @@ def evaluate_joint_gamma_srp_exact(
     )
 
 
+def evaluate_product_form_srp_exact(
+    N: int,
+    L: int,
+    p: Sequence[float],
+    mu: float,
+    w: Sequence[float],
+    alpha,
+    beta,
+) -> ExactJointSRPEvaluation:
+    """Evaluate restricted product-form SRP under the original tandem dynamics."""
+
+    cache = build_action_kernel_cache(N, L, p, mu)
+    N = cache.N
+    _, alpha_augmented = _validated_real_source_probabilities(alpha, N, "alpha")
+    _, beta_augmented = _validated_real_source_probabilities(beta, N, "beta")
+    gamma = np.outer(alpha_augmented, beta_augmented)
+    return evaluate_joint_gamma_srp_exact(N, cache.L, p, mu, w, gamma)
+
+
+def evaluate_fixed_upstream_stage2_srp_exact(
+    N: int,
+    L: int,
+    p: Sequence[float],
+    mu: float,
+    w: Sequence[float],
+    alpha,
+    beta,
+) -> ExactJointSRPEvaluation:
+    """Evaluate supplied beta with alpha fixed, using product-form tandem SRP."""
+
+    return evaluate_product_form_srp_exact(N, L, p, mu, w, alpha, beta)
+
+
 __all__ = [
     "ExactJointSRPEvaluation",
     "ExactNumericalError",
     "LinearSolveDiagnostics",
     "RecurrentClassDiagnostics",
     "SourceClassDiagnostics",
+    "evaluate_fixed_upstream_stage2_srp_exact",
     "evaluate_joint_gamma_srp_exact",
+    "evaluate_product_form_srp_exact",
 ]

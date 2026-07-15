@@ -25,11 +25,28 @@ from .rate_optimizer import (
     solve_rate_kkt,
 )
 from .simulator import TandemAoISimulatorV3
+from .srp_exact import (
+    ExactJointSRPEvaluation,
+    ExactNumericalError,
+    evaluate_fixed_upstream_stage2_srp_exact,
+    evaluate_joint_gamma_srp_exact,
+    evaluate_product_form_srp_exact,
+)
+from .srp_optimization import (
+    FixedUpstreamStage2OptimizationResult,
+    ProductFormOptimizationResult,
+    optimize_product_form_srp_multistart,
+    optimize_stage2_srp_fixed_upstream_multistart,
+)
 
 __all__ = [
     "TandemAoISimulatorV3",
     "JointGammaSRPV3",
     "ProductFormSRPV3",
+    "ExactJointSRPEvaluation",
+    "ExactNumericalError",
+    "FixedUpstreamStage2OptimizationResult",
+    "ProductFormOptimizationResult",
     "build_experiment_v3",
     "build_fixed_upstream_stage2_srp_policy_v3",
     "build_iso1_iso2_lambda_policy_v3",
@@ -37,6 +54,9 @@ __all__ = [
     "build_srp_iso_policy_v3",
     "build_srp_tandem_lb_policy_v3",
     "estimate_iso1_voq_arrival_rates",
+    "evaluate_fixed_upstream_stage2_srp_exact",
+    "evaluate_joint_gamma_srp_exact",
+    "evaluate_product_form_srp_exact",
     "iso1_params_v3",
     "iso1_srp_params_v3",
     "iso2_lambda_params_v3",
@@ -46,6 +66,8 @@ __all__ = [
     "lb_dest_iso2_relaxed_v3",
     "lb_dest_joint_v3",
     "paired_replications",
+    "optimize_product_form_srp_multistart",
+    "optimize_stage2_srp_fixed_upstream_multistart",
     "rate_to_srp_alpha",
     "rate_to_srp_beta",
     "solve_capped_edge_rate_kkt",

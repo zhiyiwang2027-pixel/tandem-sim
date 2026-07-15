@@ -255,6 +255,17 @@ def test_optimizer_returns_unchanged_feasible_gamma_and_exact_reevaluation():
     np.testing.assert_array_equal(validated, optimization.gamma)
     np.testing.assert_array_equal(fresh.gamma, optimization.gamma)
     assert optimization.gamma.min() >= 0.0
+    assert optimization.gamma[0, 0] == optimization.reduced_inequality_residual
+    assert optimization.gamma[0, 0] == 1.0 - float(
+        optimization.restarts[
+            np.argmin([outcome.fresh_objective for outcome in optimization.restarts])
+        ].reduced_variables.sum()
+    )
+    assert optimization.real_alpha_sum <= 1.0
+    assert optimization.real_beta_sum <= 1.0
+    assert optimization.alpha_dummy_mass >= 0.0
+    assert optimization.beta_dummy_mass >= 0.0
+    assert optimization.exact_law_valid
     np.testing.assert_allclose(optimization.gamma.sum(), 1.0, rtol=0.0, atol=1e-13)
     np.testing.assert_allclose(
         fresh.objective, optimization.objective, rtol=0.0, atol=1e-11
@@ -281,6 +292,9 @@ def test_optimizer_returns_unchanged_feasible_gamma_and_exact_reevaluation():
             "finite_evaluation",
         }
         assert not outcome.gamma.flags.writeable
+        assert not outcome.reduced_variables.flags.writeable
+        assert outcome.gamma[0, 0] == outcome.reduced_inequality_residual
+        assert outcome.gamma_mass == float(outcome.gamma.sum())
         assert outcome.feasible == (
             outcome.independently_feasible and outcome.independently_finite
         )
@@ -316,10 +330,16 @@ def test_optimizer_is_deterministically_repeatable_with_same_seed():
 def test_optimizer_candidate_failure_categories_are_distinct(monkeypatch):
     penalty = 1e9
     invalid = srp_optimization_module._evaluate_candidate(
-        np.zeros(4), 1, 2, [0.80], 0.60, [1.0], penalty=penalty
+        np.array([0.7, 0.4, 0.0]),
+        1,
+        2,
+        [0.80],
+        0.60,
+        [1.0],
+        penalty=penalty,
     )
     starved = srp_optimization_module._evaluate_candidate(
-        np.array([1.0, 0.0, 0.0, 0.0]),
+        np.zeros(3),
         1,
         2,
         [0.80],
@@ -328,7 +348,7 @@ def test_optimizer_candidate_failure_categories_are_distinct(monkeypatch):
         penalty=penalty,
     )
     finite = srp_optimization_module._evaluate_candidate(
-        N1_GAMMA.ravel(),
+        N1_GAMMA.ravel()[1:],
         1,
         2,
         [0.80],
@@ -346,7 +366,7 @@ def test_optimizer_candidate_failure_categories_are_distinct(monkeypatch):
         fail_numerically,
     )
     numerical = srp_optimization_module._evaluate_candidate(
-        N1_GAMMA.ravel(),
+        N1_GAMMA.ravel()[1:],
         1,
         2,
         [0.80],
@@ -360,6 +380,36 @@ def test_optimizer_candidate_failure_categories_are_distinct(monkeypatch):
     assert finite.classification == "finite_evaluation"
     assert numerical.classification == "numerical_failure"
     assert numerical.failure_message is not None
+
+
+def test_joint_reduced_parameterization_uses_exact_dummy_residual():
+    reduced = np.array([0.10, 0.20, 0.30, 0.05, 0.10, 0.05, 0.10, 0.05])
+    gamma = srp_optimization_module._joint_gamma_from_reduced(reduced, 2)
+
+    assert gamma[0, 0] == 1.0 - float(reduced.sum())
+    np.testing.assert_array_equal(gamma.ravel()[1:], reduced)
+    assert gamma.sum(axis=1)[1:].sum() <= 1.0
+    assert gamma.sum(axis=0)[1:].sum() <= 1.0
+    np.testing.assert_array_equal(
+        srp_optimization_module._joint_gamma_to_reduced(gamma, 2), reduced
+    )
+
+
+def test_joint_reduced_parameterization_rejects_negative_dummy_residual():
+    reduced = np.full(3, 0.4)
+
+    with pytest.raises(ValueError, match="residual"):
+        srp_optimization_module._joint_gamma_from_reduced(reduced, 1)
+    evaluated = srp_optimization_module._evaluate_candidate(
+        reduced,
+        1,
+        2,
+        [0.80],
+        0.60,
+        [1.0],
+        penalty=1e9,
+    )
+    assert evaluated.classification == "invalid_candidate"
 
 
 def test_same_marginal_product_form_coupling_regression():
