@@ -17,6 +17,7 @@ def _bisect_decreasing(
     rtol: float = 1e-12,
     atol: float = 1e-13,
     maxiter: int = 250,
+    return_feasible_endpoint: bool = False,
 ) -> float:
     """Solve fun(x)=target for a continuous decreasing function."""
     flo = float(fun(lo) - target)
@@ -41,7 +42,12 @@ def _bisect_decreasing(
             hi = mid
         if hi - lo <= atol + rtol * max(1.0, abs(mid)):
             break
-    return 0.5 * (lo + hi)
+    # Some downstream probability parameterizations require the returned
+    # optimizer point itself to satisfy the inequality, not merely to be
+    # within the scalar root tolerance.  ``hi`` is the maintained feasible
+    # endpoint because fun(hi) <= target throughout the bisection.  Returning
+    # it is a numerical root-solving convention, not probability repair.
+    return hi if return_feasible_endpoint else 0.5 * (lo + hi)
 
 
 def solve_rate_kkt(
@@ -331,7 +337,11 @@ def solve_iso1_srp_rate_kkt(
         nu = 0.0
         q = q0
     else:
-        nu = _bisect_decreasing(lambda x: float(c @ q_of(x)), 1.0)
+        nu = _bisect_decreasing(
+            lambda x: float(c @ q_of(x)),
+            1.0,
+            return_feasible_endpoint=True,
+        )
         q = q_of(nu)
 
     link_usage = float(c @ q)
@@ -340,13 +350,20 @@ def solve_iso1_srp_rate_kkt(
     if link_usage > 1.0 + feasibility_tol:
         raise RuntimeError(f"Isolated Stage-1 SRP link violation: {link_usage-1.0:.3e}")
 
-    alpha = rate_to_srp_alpha(q, p, L)
+    # This value is diagnostic only.  Compute it from the exact inverse map
+    # directly so callers that require strict probability-law preservation do
+    # not transit through ``rate_to_srp_alpha`` (which intentionally retains
+    # legacy tiny-negative clipping and tiny-overshoot normalization).
+    denominator = 1.0 - (L - 1.0) * float(q.sum())
+    if denominator <= 0.0:
+        raise RuntimeError("Isolated Stage-1 SRP alpha denominator is nonpositive.")
+    alpha_sum = float(np.sum(q / (p * denominator)))
     info: Dict[str, object] = {
         "nu_iso1_srp": float(nu),
         "link_usage": link_usage,
         "link_slack": float(1.0 - link_usage),
         "link_binds": bool(abs(1.0 - link_usage) <= 1e-8),
-        "alpha_sum": float(alpha.sum()),
+        "alpha_sum": alpha_sum,
         "kappa": float(kappa),
     }
     return q, info

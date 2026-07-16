@@ -38,6 +38,12 @@ from .srp_optimization import (
     optimize_product_form_srp_multistart,
     optimize_stage2_srp_fixed_upstream_multistart,
 )
+from .srp_iso_composition import (
+    Iso1PlusStage2SRPResult,
+    IsolatedStage1SRPResult,
+    compute_optimal_isolated_stage1_srp,
+    optimize_iso1_plus_stage2_srp,
+)
 
 __all__ = [
     "TandemAoISimulatorV3",
@@ -46,6 +52,8 @@ __all__ = [
     "ExactJointSRPEvaluation",
     "ExactNumericalError",
     "FixedUpstreamStage2OptimizationResult",
+    "Iso1PlusStage2SRPResult",
+    "IsolatedStage1SRPResult",
     "ProductFormOptimizationResult",
     "build_experiment_v3",
     "build_fixed_upstream_stage2_srp_policy_v3",
@@ -53,6 +61,7 @@ __all__ = [
     "build_policies_v3",
     "build_srp_iso_policy_v3",
     "build_srp_tandem_lb_policy_v3",
+    "compute_optimal_isolated_stage1_srp",
     "estimate_iso1_voq_arrival_rates",
     "evaluate_fixed_upstream_stage2_srp_exact",
     "evaluate_joint_gamma_srp_exact",
@@ -67,6 +76,7 @@ __all__ = [
     "lb_dest_joint_v3",
     "paired_replications",
     "optimize_product_form_srp_multistart",
+    "optimize_iso1_plus_stage2_srp",
     "optimize_stage2_srp_fixed_upstream_multistart",
     "rate_to_srp_alpha",
     "rate_to_srp_beta",
