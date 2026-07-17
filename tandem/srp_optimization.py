@@ -546,12 +546,15 @@ def _initializations(N: int, restart_count: int, seed: int):
                 )
             )
     else:
-        product = np.outer(
-            np.array([0.1, 0.9]),
-            np.array([0.1, 0.9]),
-        )
+        dummy_light = _equal_augmented_point(N, 0.1)
+        product = np.outer(dummy_light, dummy_light)
         points.append(("dummy-light product form", product.ravel()))
-        points.append(("source-biased (1,1)", _source_biased_point(dimension, 3)))
+        points.append(
+            (
+                "source-biased (1,1)",
+                _source_biased_point(dimension, side + 1),
+            )
+        )
 
     rng = np.random.default_rng(seed)
     while len(points) < restart_count:
